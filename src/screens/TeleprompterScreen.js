@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { View, StyleSheet, Text, TouchableOpacity } from 'react-native';
+import { View, StyleSheet, Text, TouchableOpacity, Animated } from 'react-native';
 import { CameraView } from 'expo-camera';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation, useRoute } from '@react-navigation/native';
@@ -37,36 +37,108 @@ const SpeechRecognitionHandler = ({
     active,
     scriptWords,
     onStatusUpdate,
-    onListeningChange
+    onListeningChange,
+    onWordMatch
 }) => {
     const currentWordIndex = useRef(0);
+    const activeRef = useRef(active);
+    const scriptWordsRef = useRef(scriptWords);
+    const onStatusUpdateRef = useRef(onStatusUpdate);
+    const onWordMatchRef = useRef(onWordMatch);
+    
+    // Use a ref to track what we've already matched to avoid duplicate processing
+    const lastMatchedTranscriptWordIndex = useRef(-1);
 
-    // Reset index when starting new session
+    // Sync refs with props to avoid stale closures in event listeners
     useEffect(() => {
+        activeRef.current = active;
         if (active) {
             currentWordIndex.current = 0;
+            lastMatchedTranscriptWordIndex.current = -1;
         }
     }, [active]);
+
+    useEffect(() => {
+        scriptWordsRef.current = scriptWords;
+    }, [scriptWords]);
+
+    useEffect(() => {
+        onStatusUpdateRef.current = onStatusUpdate;
+    }, [onStatusUpdate]);
+
+    useEffect(() => {
+        onWordMatchRef.current = onWordMatch;
+    }, [onWordMatch]);
 
     // Only call the hook if it actually exists
     if (useSpeechRecognitionEvent) {
         useSpeechRecognitionEvent('result', (event) => {
-            if (!active) return;
+            if (!activeRef.current) return;
 
-            const transcript = event.results[0]?.transcript || '';
+            // Get the most recent transcript results
+            const results = event.results;
+            if (!results || results.length === 0) return;
+
+            // Process the latest result segment
+            const lastResult = results[results.length - 1];
+            const transcript = lastResult.transcript || '';
             const spokenWords = transcript.toLowerCase().trim().split(/\s+/);
-            const lastSpokenWord = spokenWords[spokenWords.length - 1];
 
-            if (!lastSpokenWord) return;
+            // Clean punctuation for better matching
+            const clean = (word) => word ? word.toLowerCase().replace(/[^\w\s]|_/g, "").trim() : "";
 
-            const targetWord = scriptWords[currentWordIndex.current]?.toLowerCase().replace(/[.,\/#!$%\^&*;:{}=\-_`~()]/g, "");
-            const cleanSpoken = lastSpokenWord.replace(/[.,\/#!$%\^&*;:{}=\-_`~()]/g, "");
+            // We only want to process words from the transcript that we haven't matched yet
+            // However, speech recognition can update previous words. 
+            // A better approach is to look at the whole current transcript and try to find where it matches the script.
+            
+            // To make it efficient and responsive, we'll iterate through the spoken words
+            // starting from the last one we successfully matched in THIS transcript.
+            for (let i = lastMatchedTranscriptWordIndex.current + 1; i < spokenWords.length; i++) {
+                const cleanSpoken = clean(spokenWords[i]);
+                if (!cleanSpoken) continue;
 
-            if (cleanSpoken === targetWord) {
-                onStatusUpdate(currentWordIndex.current, 'correct');
-                currentWordIndex.current += 1;
-            } else if (targetWord && cleanSpoken.length >= targetWord.length / 2) {
-                onStatusUpdate(currentWordIndex.current, 'incorrect');
+                // Look-ahead window to find a match (e.g., skip 8 words)
+                const WINDOW_SIZE = 12; // Slightly larger window for better "catch-up"
+                let foundMatch = false;
+
+                for (let j = 0; j < WINDOW_SIZE; j++) {
+                    const checkIndex = currentWordIndex.current + j;
+                    const targetWord = scriptWordsRef.current[checkIndex];
+                    if (!targetWord) break;
+
+                    const cleanTarget = clean(targetWord);
+
+                    // Exact match or Fuzzy match / Heuristic
+                    const isFuzzy = cleanTarget && 
+                                   cleanSpoken.length >= 2 && 
+                                   (cleanSpoken === cleanTarget || 
+                                    cleanTarget.startsWith(cleanSpoken) || 
+                                    cleanSpoken.startsWith(cleanTarget) || 
+                                    (cleanTarget.length > 3 && cleanSpoken.substring(0, 3) === cleanTarget.substring(0, 3)));
+
+                    if (isFuzzy) {
+                        // Mark current word AND all skipped words as correct
+                        for (let k = currentWordIndex.current; k <= checkIndex; k++) {
+                            onStatusUpdateRef.current(k, 'correct');
+                        }
+                        
+                        onWordMatchRef.current(checkIndex);
+                        currentWordIndex.current = checkIndex + 1;
+                        lastMatchedTranscriptWordIndex.current = i;
+                        foundMatch = true;
+                        break;
+                    }
+                }
+
+                if (foundMatch) {
+                    // We found a match, continue to next spoken word
+                    continue;
+                }
+            }
+            
+            // If the transcript is final, reset the transcript word tracker for the next segment
+            if (lastResult.isFinal) {
+                lastMatchedTranscriptWordIndex.current = -1;
             }
         });
 
@@ -95,8 +167,33 @@ export default function TeleprompterScreen() {
     const [isListening, setIsListening] = useState(false);
     const [wordStatuses, setWordStatuses] = useState([]);
     const scriptWords = useRef(script.content.trim().split(/\s+/)).current;
+    const wordLayouts = useRef({}); // Stores Y positions of words for auto-scrolling
 
     const isSpeechAvailable = !!ExpoSpeechRecognitionModule && !!useSpeechRecognitionEvent;
+
+    // -- Pulse Animation for Listening --
+    const pulseAnim = useRef(new Animated.Value(1)).current;
+
+    useEffect(() => {
+        if (isListening) {
+            Animated.loop(
+                Animated.sequence([
+                    Animated.timing(pulseAnim, {
+                        toValue: 1.5,
+                        duration: 600,
+                        useNativeDriver: true,
+                    }),
+                    Animated.timing(pulseAnim, {
+                        toValue: 1,
+                        duration: 600,
+                        useNativeDriver: true,
+                    }),
+                ])
+            ).start();
+        } else {
+            pulseAnim.setValue(1);
+        }
+    }, [isListening]);
 
     // -- Custom Hooks --
     const {
@@ -104,7 +201,8 @@ export default function TeleprompterScreen() {
         isPlaying,
         startPlay,
         stopPlay,
-        handleScroll
+        handleScroll,
+        scrollToPosition
     } = useAutoScroll(speed);
 
     const {
@@ -115,6 +213,7 @@ export default function TeleprompterScreen() {
         toggleFacing,
         startRecording,
         stopRecording,
+        ratio,
     } = useCameraRecording(addRecording);
 
     const {
@@ -133,6 +232,15 @@ export default function TeleprompterScreen() {
             return newStatuses;
         });
     }, []);
+
+    const handleWordMatch = useCallback((index) => {
+        // Auto-scroll to the word that was just matched
+        const yPos = wordLayouts.current[index];
+        if (yPos !== undefined) {
+            // Scroll to 100px above the word to keep it in view
+            scrollToPosition(Math.max(0, yPos - 100));
+        }
+    }, [scrollToPosition]);
 
     const startListening = async () => {
         if (!isSpeechAvailable) return;
@@ -199,7 +307,11 @@ export default function TeleprompterScreen() {
 
             startActionWithCountdown(() => {
                 startRecording(script.title);
-                startPlay();
+                // If speech recognition is available, we rely on voice-scroll
+                // If not (e.g. Expo Go), we use auto-scroll
+                if (!isSpeechAvailable) {
+                    startPlay();
+                }
                 startListening();
             });
         }
@@ -235,6 +347,7 @@ export default function TeleprompterScreen() {
                 facing={facing}
                 mode="video"
                 zoom={0}
+                ratio={ratio}
             />
 
             {/* Safely handle speech recognition hooks */}
@@ -244,6 +357,7 @@ export default function TeleprompterScreen() {
                     scriptWords={scriptWords}
                     onStatusUpdate={handleWordStatusUpdate}
                     onListeningChange={setIsListening}
+                    onWordMatch={handleWordMatch}
                 />
             )}
 
@@ -267,11 +381,12 @@ export default function TeleprompterScreen() {
                 insets={insets}
                 mirrorMode={settings.mirrorMode}
                 wordStatuses={wordStatuses}
+                wordLayouts={wordLayouts}
             />
 
             {isListening && (
                 <View style={[styles.voiceIndicator, { bottom: insets.bottom + 100 }]}>
-                    <View style={styles.pulse} />
+                    <Animated.View style={[styles.pulse, { transform: [{ scale: pulseAnim }] }]} />
                     <Text style={styles.voiceText}>Listening...</Text>
                 </View>
             )}

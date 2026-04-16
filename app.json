@@ -4,13 +4,13 @@
     "slug": "verbatim",
     "version": "1.0.1",
     "orientation": "portrait",
-    "icon": "./assets/icon.png",
+    "icon": "./assets/App_logo.jpeg",
     "userInterfaceStyle": "dark",
-    "backgroundColor": "#0D1121",
+    "backgroundColor": "#000000",
     "splash": {
-      "image": "./assets/splash-icon.png",
+      "image": "./assets/App_logo.jpeg",
       "resizeMode": "contain",
-      "backgroundColor": "#0D1121"
+      "backgroundColor": "#000000"
     },
     "ios": {
       "supportsTablet": true,
@@ -25,9 +25,9 @@
     "android": {
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
-        "foregroundImage": "./assets/android-icon-foreground.png",
-        "backgroundImage": "./assets/android-icon-background.png",
-        "monochromeImage": "./assets/android-icon-monochrome.png"
+        "backgroundImage": "./assets/App_logo.jpeg",
+        "monochromeImage": "./assets/App_logo.jpeg",
+        "foregroundImage": "./assets/App_logo.jpeg"
       },
       "package": "com.towfikomer.verbatim",
       "permissions": [

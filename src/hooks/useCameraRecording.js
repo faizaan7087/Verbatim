@@ -1,11 +1,12 @@
 import { useState, useRef, useEffect } from 'react';
-import { Alert } from 'react-native';
+import { Alert, Platform } from 'react-native';
 import { Camera } from 'expo-camera';
 
 export const useCameraRecording = (onRecordingSaved) => {
     const [hasPermission, setHasPermission] = useState(null);
     const [isRecording, setIsRecording] = useState(false);
     const [facing, setFacing] = useState('front');
+    const [ratio, setRatio] = useState('16:9');
     const cameraRef = useRef(null);
 
     useEffect(() => {
@@ -54,5 +55,7 @@ export const useCameraRecording = (onRecordingSaved) => {
         toggleFacing,
         startRecording,
         stopRecording,
+        ratio,
+        setRatio,
     };
 };

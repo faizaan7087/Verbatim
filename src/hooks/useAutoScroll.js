@@ -5,11 +5,19 @@ export const useAutoScroll = (speed) => {
     const scrollRef = useRef(null);
     const scrollY = useRef(0);
     const animationRef = useRef(null);
+    const isAutoScrolling = useRef(false);
 
     const autoScroll = () => {
-        if (scrollRef.current) {
+        if (scrollRef.current && isPlaying) {
+            isAutoScrolling.current = true;
             scrollY.current += speed;
             scrollRef.current.scrollTo({ y: scrollY.current, animated: false });
+            
+            // Clear the flag after a short delay to allow onScroll to be ignored
+            setTimeout(() => {
+                isAutoScrolling.current = false;
+            }, 20);
+
             animationRef.current = requestAnimationFrame(autoScroll);
         }
     };
@@ -30,7 +38,22 @@ export const useAutoScroll = (speed) => {
     const startPlay = () => setIsPlaying(true);
 
     const handleScroll = (event) => {
-        scrollY.current = event.nativeEvent.contentOffset.y;
+        // Only update scrollY if the user is scrolling manually
+        if (!isAutoScrolling.current) {
+            scrollY.current = event.nativeEvent.contentOffset.y;
+        }
+    };
+
+    const scrollToPosition = (y, animated = true) => {
+        if (scrollRef.current) {
+            isAutoScrolling.current = true;
+            scrollY.current = y;
+            scrollRef.current.scrollTo({ y, animated });
+            
+            setTimeout(() => {
+                isAutoScrolling.current = false;
+            }, 100);
+        }
     };
 
     return {
@@ -40,5 +63,6 @@ export const useAutoScroll = (speed) => {
         stopPlay,
         startPlay,
         handleScroll,
+        scrollToPosition,
     };
 };

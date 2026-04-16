@@ -12,10 +12,21 @@ const TeleprompterOverlay = ({
     insets,
     mirrorMode = false,
     wordStatuses = [], // Array of 'correct' | 'incorrect' | 'pending'
+    wordLayouts = { current: {} }, // Ref for storing word Y positions
 }) => {
-    const words = useMemo(() => {
-        // Split by whitespace but keep the whitespace for rendering
-        return scriptContent.split(/(\s+)/);
+    const wordsWithIndices = useMemo(() => {
+        const parts = scriptContent.split(/(\s+)/);
+        let actualIndex = 0;
+        return parts.map((part) => {
+            const isWord = part.trim() !== '';
+            const item = {
+                text: part,
+                isWord,
+                actualIndex: isWord ? actualIndex : -1
+            };
+            if (isWord) actualIndex++;
+            return item;
+        });
     }, [scriptContent]);
 
     return (
@@ -31,8 +42,8 @@ const TeleprompterOverlay = ({
                 scrollEventThrottle={16}
                 style={isHorizontalMode ? { flex: 1, paddingLeft: insets.left } : undefined}
                 contentContainerStyle={isHorizontalMode
-                    ? { paddingBottom: 150, paddingTop: 100 }
-                    : { paddingBottom: 200, paddingTop: 40 }
+                    ? { paddingBottom: 300, paddingTop: 150 } // Landscape centering
+                    : { paddingBottom: 400, paddingTop: 250 } // Portrait centering
                 }
                 showsVerticalScrollIndicator={false}
             >
@@ -40,15 +51,14 @@ const TeleprompterOverlay = ({
                     styles.textWrapper, 
                     mirrorMode ? { transform: [{ scaleX: -1 }] } : undefined
                 ]}>
-                    {words.map((word, index) => {
-                        // Whitespace doesn't get a status
-                        if (word.trim() === '') {
-                            return <Text key={index} style={[styles.teleprompterText, { fontSize }]}>{word}</Text>;
+                    {wordsWithIndices.map((item, index) => {
+                        const { text, isWord, actualIndex } = item;
+
+                        if (!isWord) {
+                            return <Text key={index} style={[styles.teleprompterText, { fontSize }]}>{text}</Text>;
                         }
 
-                        // Map actual word index (ignoring spaces) to wordStatuses
-                        const actualWordIndex = words.slice(0, index).filter(w => w.trim() !== '').length;
-                        const status = wordStatuses[actualWordIndex] || 'pending';
+                        const status = wordStatuses[actualIndex] || 'pending';
                         
                         let color = '#FFFFFF';
                         if (status === 'correct') color = '#4CAF50'; // Green
@@ -57,12 +67,16 @@ const TeleprompterOverlay = ({
                         return (
                             <Text 
                                 key={index} 
+                                onLayout={(e) => {
+                                    // Store the word position for auto-scrolling
+                                    wordLayouts.current[actualIndex] = e.nativeEvent.layout.y;
+                                }}
                                 style={[
                                     styles.teleprompterText, 
                                     { fontSize, color, lineHeight: fontSize * 1.3 }
                                 ]}
                             >
-                                {word}
+                                {text}
                             </Text>
                         );
                     })}
